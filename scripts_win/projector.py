@@ -25,10 +25,10 @@ projects = [ "cbOptNet" ]
 # parameters of simulation
 num_nodes = [ 128 ]
 datasets = [ "tor" ]
-switch_sizes = [ 16,32,64,-1 ]
+switch_sizes = [ 16,-1 ]
 mus = [ 1 ]
 sequential = [ "false" ]
-mirrored = [ "true" ]
+#mirrored = [ "true" ]
 num_simulations = 30
 
 #number of threads to simulation
@@ -72,41 +72,40 @@ for project in projects:
             for sim_id in range(1, num_simulations + 1):
                 for switch_size in switch_sizes:
                     for sequentiality in sequential:
-                        for mirror in mirrored:
-                            for mu in mus:
-                                if switch_size == -1:
-                                    switch_size = 2 * num_node
+                        for mu in mus:
+                            if switch_size == -1:
+                                switch_size = 2 * num_node
 
-                                elif switch_size == 256 and num_node == 128:
-                                    continue
+                            elif switch_size == 256 and num_node == 128:
+                                continue
 
-                                '''
-                                elif switch_size <= 16 and num_node >= 256:
-                                    continue
+                            '''
+                            elif switch_size <= 16 and num_node >= 256:
+                                continue
 
-                                elif switch_size <= 64 and num_node >= 512:
-                                    continue
-                                '''
-                                mirror_path = "mirrored" if mirror == "true" else "generic"
-                                input_file = (
-                                    f"input/projectorDS/{dataset}/{num_node}/{sim_id}_tor_{num_node}.txt"
-                                )
-                                output_path = (
-                                    f"output/{dataset}/{project}_{num_node}/{switch_size}/{mirror_path}/{mu}/{sim_id}/"
-                                )
-                                sim_stream = f"logs/{output_path}sim.txt"
+                            elif switch_size <= 64 and num_node >= 512:
+                                continue
+                            '''
+                            mirror_path = "mirrored" #if mirror == "true" else "generic"
+                            input_file = (
+                                f"input/projectorDS/{dataset}/{num_node}/{sim_id}_tor_{num_node}.txt"
+                            )
+                            output_path = (
+                                f"output/{dataset}/{project}_{num_node}/{switch_size}/{mirror_path}/{mu}/{sim_id}/"
+                            )
+                            sim_stream = f"logs/{output_path}sim.txt"
 
-                                if not os.path.exists(f"logs/{output_path}"):
-                                    os.makedirs(f"logs/{output_path}")
+                            if not os.path.exists(f"logs/{output_path}"):
+                                os.makedirs(f"logs/{output_path}")
 
-                                cmd = (
-                                    f"timecmd {base_cmd} {project} -overwrite input={input_file} " \
-                                    f"switchSize={switch_size} mu={mu} output={output_path} " \
-                                    f"isSequential={sequentiality} mirrored={mirror} AutoStart=true > {sim_stream}"
-                                )
+                            cmd = (
+                                f"timecmd {base_cmd} {project} -overwrite input={input_file} " \
+                                f"switchSize={switch_size} mu={mu} output={output_path} " \
+                                f"isSequential={sequentiality} AutoStart=true > {sim_stream}" #mirrored={mirror}
+                            )
 
-                                print(cmd)
-                                commands.append(cmd)
+                            print(cmd)
+                            commands.append(cmd)
 
     num_commands = len(commands)
 

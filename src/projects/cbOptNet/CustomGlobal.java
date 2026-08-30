@@ -72,6 +72,8 @@ public class CustomGlobal extends AbstractCustomGlobal {
             } else {
                 mirrored = true;
             }
+			
+			System.out.println("mirrored "+mirrored);
 
             if (Configuration.hasParameter("isSequential")) {
                 this.isSequential = Configuration.getBooleanParameter("isSequential");

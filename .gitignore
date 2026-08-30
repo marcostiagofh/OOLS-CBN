@@ -9,3 +9,4 @@ src/projects/defaultProject/appConfig.xml
 **/*-checkpoint*
 output/**
 venv/
+time_anterior.txt

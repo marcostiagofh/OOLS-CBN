@@ -78,20 +78,23 @@ public abstract class HeuristicController extends LoggerLayer {
     public long freqHeuristicLinks[][];
     public long lastRoundUsedHeuristicLinks[][];
     
-    public String cache_replacement_policy = "LFU"; //LFU LRU
+    public String cache_replacement_policy = "LRU"; //LFU LRU
     public long cache_replacement_policy_min_value;
     public long cache_replacement_policy_min_value2;
 	public ArrayList<int[]> nextRoundRouting = new ArrayList<>();
 	public long freqSwitchActive[][];
-    
-
-
+	
+    //constant factor
+	public int cf = 16;    
+	public int cf_p;
+    public int cf_C; 
+    public int cf_n;
     /* End of Attributes */
 
     /**
      * Initializes the NetworkController and its switches. The constructor builds the
      * network as a balanced BST.
-     * @param numNodes      Number of nudes in the network
+     * @param numNodes      Number of nodes in the network
      * @param switchSize    Number of input/output ports in the switch
      * @param netNodes      Array with the initialized NetworkNodes
      */
@@ -99,7 +102,6 @@ public abstract class HeuristicController extends LoggerLayer {
         int numNodes, int switchSize, ArrayList<NetworkNode> netNodes, boolean mirrored
     ) {
         this(numNodes, switchSize, netNodes, new ArrayList<Integer>(), mirrored);
-       
     }
 
     /**
@@ -121,7 +123,7 @@ public abstract class HeuristicController extends LoggerLayer {
         this.tree = new ArrayList<>();
         this.clusters = new ArrayList<>();
         this.netNodes = netNodes;
-        this.mirrored = mirrored;
+        this.mirrored = true;
 
         if (mirrored) {
             this.SIZE_CLUSTER_TYPE1 = 4;
@@ -197,7 +199,11 @@ public abstract class HeuristicController extends LoggerLayer {
         
         for(int i=0; i<this.getNumClusters(); i++)
         	for(int j=0; j<4; j++)
-        		freqSwitchActive[i][j] = 0;
+        		freqSwitchActive[i][j] = 0;     
+        
+        this.cf_p = (this.clusterSize < this.cf) ? this.clusterSize : this.cf;
+         
+        this.cf_C = (this.numClustersType1 < this.cf) ? this.numClustersType1 : this.cf;
     }
 
     /**
@@ -791,18 +797,7 @@ public abstract class HeuristicController extends LoggerLayer {
 
         return true;
     }
-    protected boolean areAvailableNodes1 (InfraNode... nodes) {
-         for (InfraNode infNode: nodes) {
-             if (infNode.getId() != -1 && this.usedNodes.get(infNode.getId())) {
-                 //System.out.println("used "+infNode.getNetId());
-             	return false;
-
-             }
-         }
-
-         return true;
-     }
-	 /* End of Rotations */
+    /* End of Rotations */
 
     /* Getters */
     /**
@@ -1123,66 +1118,7 @@ public abstract class HeuristicController extends LoggerLayer {
             }
         }
     }
-	public void processAdditionHeuristicLink(int fromNodeId, int toNodeId, int swtOffset) {
-    	//System.out.println("added heuristic link "+fromNodeId+" "+toNodeId + " "+swtOffset);
-    	//heuristic_links.put(new AbstractMap.SimpleEntry<>(fromNodeId, toNodeId), swtOffset);
-    	
-    	// Adiciona o swtOffset ao mapa aninhado
-        heuristic_links
-            .computeIfAbsent(fromNodeId, k -> new HashMap<>())
-            .put(toNodeId, swtOffset);
-        rev_heuristic_links
-        .computeIfAbsent(toNodeId, k -> new HashMap<>())
-        .put(fromNodeId, swtOffset);
-    
-        int c_i = this.getClusterId(this.getInfraNode(fromNodeId));
-        int c_j = this.getClusterId(this.getInfraNode(toNodeId));
-        //printStructures();
-        
-        //this.clusterLinks.printState();
-        //System.out.println("addLink("+c_i+", "+c_j+")");
-        this.clusterLinks.addLink(c_i, c_j);
-    	this.clusterLinks.addLink(c_j, c_i);
-        //this.clusterLinks.printState();
-    }
 
-    public void processRemovalHeuristicLink(int fromNodeId, int toNodeId) {
-        //heuristic_links.remove(new AbstractMap.SimpleEntry<>(fromNodeId, toNodeId));
-    	
-    	// Remove a entrada do mapa aninhado
-        Map<Integer, Integer> innerMap = heuristic_links.get(fromNodeId);
-        if (innerMap != null) {
-            innerMap.remove(toNodeId);
-            // Opcional: remova o mapa interno se estiver vazio
-            if (innerMap.isEmpty()) {
-                heuristic_links.remove(fromNodeId);
-            }
-        }        
-        
-        innerMap = rev_heuristic_links.get(toNodeId);
-        if (innerMap != null) {
-            innerMap.remove(fromNodeId);
-            // Opcional: remova o mapa interno se estiver vazio
-            if (innerMap.isEmpty()) {
-            	rev_heuristic_links.remove(toNodeId);
-            }
-        }    
-        
-        int c_i = this.getClusterId(this.getInfraNode(fromNodeId));
-        int c_j = this.getClusterId(this.getInfraNode(toNodeId));
-        //printStructures();
-        //this.clusterLinks.printState();
-        //System.out.println("removeLink("+c_i+", "+c_j+")");
-        this.clusterLinks.removeLink(c_i, c_j);
-        this.clusterLinks.removeLink(c_j, c_i);
-        //this.clusterLinks.printState();
-    }
-    
-    public Object heuristic_links_get(int firstKey, int secondKey) {
-    	Map<Integer, Integer> innerMap = heuristic_links.get(firstKey);
-    	return (innerMap != null) ? innerMap.get(secondKey) : null;
-    }
-	
     private void updateLinks () {
         while (!this.rmvEdges.isEmpty()) {
             Edge edge = this.rmvEdges.pop();
@@ -1265,66 +1201,102 @@ public abstract class HeuristicController extends LoggerLayer {
                 );
             }
         }
-		
-		while (!this.addEdges.isEmpty() && this.addEdges.peekFirst().getSwtOffset() == -1) {
-            Edge edge = this.addEdges.removeFirst();
 
-            this.setLink(edge.getFromNode(), edge.getToNode(), edge.isDownward(), edge.isInitial());
+        /*
+        //processar e esvazia fila de arestas adcionadas no turno atual, verifica se sobrescreve algum link heuristico
+        Iterator<Edge> iterator = this.addEdges.iterator(); 
+        while (iterator.hasNext()) { 
+    		Edge edge = (Edge) iterator.next();   
+        }*/ 
+
+        while (!this.addEdges.isEmpty() && this.addEdges.peekFirst().getSwtOffset() == -1) {
+        	Edge edge = this.addEdges.removeFirst();
+
+        	this.setLink(edge.getFromNode(), edge.getToNode(), edge.isDownward(), edge.isInitial());
             
-            //int c_i = this.getClusterId(edge.getFromNode());
+    		//int c_i = this.getClusterId(edge.getFromNode());
             //int c_j = this.getClusterId(edge.getToNode());
             //printStructures();
             //this.clusterLinks.printState();
             //System.out.println("addLink("+c_i+", "+c_j+")");
             
-            //this.clusterLinks.addLink(c_i, c_j);
+            //this.clusterLinks.addLink(c_i, c_j);  
+        }        
 
-        }
-
-        //processar e esvazia fila de arestas adcionadas no turno atual, verifica se sobrescreve algum link heuristico
-        Iterator<Edge> iterator = this.addEdges.iterator(); 
-        while (iterator.hasNext()) { 
-        	Edge edge = (Edge) iterator.next(); 
-			
-        	int clsId = this.getClusterId(edge.getFromNode(), edge.getToNode());
-			
-        	NetworkSwitch swt = this.clusters.get(clsId).get(edge.getSwtOffset());
-		  
-		 
-        	
-        	for(OutputNode out : swt.getOutputNodes()){
-        		Object swtOffset_h = heuristic_links_get(edge.getFromNode().getNetId(),out.getIndex());
-            	
-        		if(swtOffset_h != null && (Integer)swtOffset_h == edge.getSwtOffset()) {
-        			processRemovalHeuristicLink(edge.getFromNode().getNetId(),out.getIndex());
-        			processRemovalHeuristicLink(out.getIndex(), edge.getFromNode().getNetId());
-        			this.logRemoveHeuristicLink(1);
-        			int swt1 = (Integer) swtOffset_h;
-        			int swt2 = swt1 < 2 ? (swt1+1)%2 : (swt1-1)%2 + 2;
-        			this.logDecrementActivePorts(swt.getIndex());
-        			this.logDecrementActivePorts(this.clusters.get(clsId).get(swt2).getIndex());
-        			
-        		}  
-        	}        	
-        	
-    		for(InputNode in : swt.getInputNodes()){
-    			Object swtOffset_h = heuristic_links_get(in.getIndex(),edge.getToNode().getNetId());
-            	
-        		if(swtOffset_h != null && (Integer) swtOffset_h == edge.getSwtOffset()) {
-        			processRemovalHeuristicLink(in.getIndex(),edge.getToNode().getNetId());
-        			processRemovalHeuristicLink(edge.getToNode().getNetId(),in.getIndex());
-		   
-        			this.logRemoveHeuristicLink(1);
-        			int swt1 = (Integer) swtOffset_h;
-        			int swt2 = swt1 < 2 ? (swt1+1)%2 : (swt1-1)%2 + 2;
-        			this.logDecrementActivePorts(swt.getIndex());
-        			this.logDecrementActivePorts(this.clusters.get(clsId).get(swt2).getIndex());
-        		}  
-        	}    		
-    		
-        	
-        } 
         this.logEssentialLinkUpdates();
+    }
+    
+    public void remove_HL_with_conflicts(int fromNodeId, int toNodeId, int clsId, int swtOffset, NetworkSwitch swt) {    	
+    	
+    	AvailablePorts avPorts = swt.getAvailablePorts(fromNodeId, toNodeId);        
+    	
+    	int inNodeId = swt.getConnectedInputNodeId(toNodeId);    		
+		int outNodeId = swt.getConnectedOutputNodeId(fromNodeId);  
+		
+		if(avPorts == AvailablePorts.INPUT || avPorts == AvailablePorts.NONE) {
+			
+			/*System.out.println("fromNode: "+fromNodeId);
+			System.out.println("toNode: "+toNodeId);
+			System.out.println("inNodeId: "+inNodeId);
+			System.out.println("swtOffset: "+swtOffset);
+			System.out.println("swtOffHL(inNodeId, toNodeId): "+(Integer) heuristic_links_get(inNodeId, toNodeId));*/
+			
+			Object hl_swtOffset = heuristic_links_get(inNodeId, toNodeId);
+            if(hl_swtOffset != null) {
+    		
+        		processRemovalHeuristicLink(inNodeId, toNodeId);
+    			processRemovalHeuristicLink(toNodeId,inNodeId);
+    			this.logRemoveHeuristicLink(1);
+            }
+    		
+    	} 
+		
+		if(avPorts == AvailablePorts.OUTPUT || (avPorts == AvailablePorts.NONE && outNodeId != toNodeId)) {
+    		
+			/*System.out.println("fromNode: "+fromNodeId);
+			System.out.println("toNode: "+toNodeId);
+			System.out.println("outNodeId: "+outNodeId);
+			System.out.println("swtOffset: "+swtOffset);
+			System.out.println("swtOffHL(fromNodeId,outNodeId): "+(Integer) heuristic_links_get(fromNodeId,outNodeId));*/
+    		
+			Object hl_swtOffset = heuristic_links_get(fromNodeId,outNodeId);
+            if(hl_swtOffset != null) {
+            	
+        		processRemovalHeuristicLink(fromNodeId,outNodeId);
+    			processRemovalHeuristicLink(outNodeId, fromNodeId);
+    			this.logRemoveHeuristicLink(1);
+            }
+    		
+    	}        	
+    	
+    	/*for(OutputNode out : swt.getOutputNodes()){
+    		Object swtOffset_h = heuristic_links_get(fromNodeId,out.getIndex());
+        	
+    		if(swtOffset_h != null && (Integer)swtOffset_h == swtOffset) {
+    			processRemovalHeuristicLink(fromNodeId,out.getIndex());
+    			processRemovalHeuristicLink(out.getIndex(), fromNodeId);
+    			this.logRemoveHeuristicLink(1);
+    			//int swt1 = (Integer) swtOffset_h;
+    			//int swt2 = swt1 < 2 ? (swt1+1)%2 : (swt1-1)%2 + 2;
+    			//this.logDecrementActivePorts(swt.getIndex());
+    			//this.logDecrementActivePorts(this.clusters.get(clsId).get(swt2).getIndex());
+    			
+    		}  
+    	}        	
+    	
+		for(InputNode in : swt.getInputNodes()){
+			Object swtOffset_h = heuristic_links_get(in.getIndex(),toNodeId);
+        	
+    		if(swtOffset_h != null && (Integer) swtOffset_h == swtOffset) {
+    			processRemovalHeuristicLink(in.getIndex(),toNodeId);
+    			processRemovalHeuristicLink(toNodeId,in.getIndex());
+    			this.logRemoveHeuristicLink(1);
+    			//int swt1 = (Integer) swtOffset_h;
+    			//int swt2 = swt1 < 2 ? (swt1+1)%2 : (swt1-1)%2 + 2;
+    			//this.logDecrementActivePorts(swt.getIndex());
+    			//this.logDecrementActivePorts(this.clusters.get(clsId).get(swt2).getIndex());
+    		}  
+    	}*/  
     }
 
     public void setLink (InfraNode fromNode, InfraNode toNode, boolean downward, boolean initial) {
@@ -1338,6 +1310,8 @@ public abstract class HeuristicController extends LoggerLayer {
             Edge edge = new Edge(fromNode, toNode, downward, initial, swtOffset);
             NetworkSwitch swt = this.clusters.get(clsId).get(swtOffset);
             int swtId = swt.getIndex();
+            
+            remove_HL_with_conflicts(fromNode.getNetId(), toNode.getNetId(), clsId, swtOffset, swt);
 
             this.logIncrementActivePorts(swtId);
 
@@ -1550,6 +1524,76 @@ public abstract class HeuristicController extends LoggerLayer {
 
     }
     
+    public void processAdditionHeuristicLink(int fromNodeId, int toNodeId, int swtOffset) {
+    	//System.out.println("added heuristic link "+fromNodeId+" "+toNodeId + " "+swtOffset);
+    	//heuristic_links.put(new AbstractMap.SimpleEntry<>(fromNodeId, toNodeId), swtOffset);
+		
+		int clsId = this.getClusterId(this.getInfraNode(fromNodeId), this.getInfraNode(toNodeId));
+		
+    	NetworkSwitch swt = clusters.get(clsId).get(swtOffset);
+		
+		swt.addLink(fromNodeId, toNodeId);	
+		
+		this.logIncrementActivePorts(swt.getIndex());
+    	
+    	// Adiciona o swtOffset ao mapa aninhado
+        heuristic_links
+            .computeIfAbsent(fromNodeId, k -> new HashMap<>())
+            .put(toNodeId, swtOffset);
+        rev_heuristic_links
+        .computeIfAbsent(toNodeId, k -> new HashMap<>())
+        .put(fromNodeId, swtOffset);
+    
+        int c_i = this.getClusterId(this.getInfraNode(fromNodeId));
+        int c_j = this.getClusterId(this.getInfraNode(toNodeId));
+        //printStructures();
+        
+        //this.clusterLinks.printState();
+        //System.out.println("addLink("+c_i+", "+c_j+")");
+        this.clusterLinks.addLink(c_i, c_j);
+    	this.clusterLinks.addLink(c_j, c_i);
+        //this.clusterLinks.printState();
+    }
+
+    public void processRemovalHeuristicLink(int fromNodeId, int toNodeId) {
+    	//heuristic_links.remove(new AbstractMap.SimpleEntry<>(fromNodeId, toNodeId));
+    	
+    	int clsId = this.getClusterId(this.getInfraNode(fromNodeId), this.getInfraNode(toNodeId));
+    	int swtOffset_h = (Integer) heuristic_links_get(fromNodeId, toNodeId);
+    	NetworkSwitch swt = this.clusters.get(clsId).get(swtOffset_h);
+
+    	swt.removeLink(fromNodeId, toNodeId);
+		
+		this.logDecrementActivePorts(swt.getIndex());
+    	
+    	// Remove a entrada do mapa aninhado
+        Map<Integer, Integer> innerMap = heuristic_links.get(fromNodeId);
+        if (innerMap != null) {
+            innerMap.remove(toNodeId);
+            // Opcional: remova o mapa interno se estiver vazio
+            if (innerMap.isEmpty()) {
+                heuristic_links.remove(fromNodeId);
+            }
+        }        
+        
+        innerMap = rev_heuristic_links.get(toNodeId);
+        if (innerMap != null) {
+            innerMap.remove(fromNodeId);
+            // Opcional: remova o mapa interno se estiver vazio
+            if (innerMap.isEmpty()) {
+            	rev_heuristic_links.remove(toNodeId);
+            }
+        }    
+        
+        int c_i = this.getClusterId(this.getInfraNode(fromNodeId));
+        int c_j = this.getClusterId(this.getInfraNode(toNodeId));
+        //printStructures();
+        //this.clusterLinks.printState();
+        //System.out.println("removeLink("+c_i+", "+c_j+")");
+        this.clusterLinks.removeLink(c_i, c_j);
+        this.clusterLinks.removeLink(c_j, c_i);
+        //this.clusterLinks.printState();
+    }
 
     /**
      * This method locks the routing nodes and then, for every node with a message, if it is
@@ -1575,7 +1619,11 @@ public abstract class HeuristicController extends LoggerLayer {
             freqHeuristicLinks[dstNode.getNetId()][node.getNetId()]++;
             lastRoundUsedHeuristicLinks[node.getNetId()][dstNode.getNetId()] = this.getCurrentRound();
             lastRoundUsedHeuristicLinks[dstNode.getNetId()][node.getNetId()] = this.getCurrentRound();
-
+            
+            //System.out.println("cf_p "+cf_p);
+            //System.out.println("cf_C "+cf_C);              
+            
+ 
             /*for(int[] routing : nextRoundRouting) {
                 int i = routing[0], v = routing[1];                
                 //System.out.println(i+" "+v);        
@@ -1662,8 +1710,9 @@ public abstract class HeuristicController extends LoggerLayer {
                     if (innerMap != null) {
                         // Itera sobre as entradas do mapa interno para verificar as condições
                         //System.out.println("numero de nos que " + node.getNetId() + " conecta:" + innerMap.entrySet().size());
-                        int i = 1;
+                        int i = 0;
                         List<Map.Entry<Integer, Integer>> entryList = new ArrayList<>(innerMap.entrySet());
+                        cf_n = Math.min(entryList.size(), cf);
                         Collections.shuffle(entryList);
                         for (Map.Entry<Integer, Integer> innerEntry : entryList) {
                             int node_iId = innerEntry.getKey();
@@ -1685,7 +1734,7 @@ public abstract class HeuristicController extends LoggerLayer {
                                 break;
                             }
                             i++;
-                            if(i > 15)
+                            if(i == cf_n)
                                 break;
                         }
                     }
@@ -1751,13 +1800,13 @@ public abstract class HeuristicController extends LoggerLayer {
                         
                         //System.out.println("adding "+uv_switch+" "+node.getNetId()+" "+dstNode.getNetId());
                         //System.out.println("adding "+vu_switch+" "+dstNode.getNetId()+" "+node.getNetId());
-                        swt = clusters.get(clsId).get(uv_switch);
-                        swt.addLink(node.getNetId(),dstNode.getNetId());
-                        this.logIncrementActivePorts(swt.getIndex());                    
+                        //swt = clusters.get(clsId).get(uv_switch);
+                        //swt.addLink(node.getNetId(),dstNode.getNetId());
+                        //this.logIncrementActivePorts(swt.getIndex());                    
                         //this.logIncrementAlterations(swt.getIndex(), node);
-                        swt = clusters.get(clsId).get(vu_switch);
-                        swt.addLink(dstNode.getNetId(), node.getNetId());
-                        this.logIncrementActivePorts(swt.getIndex());                    
+                        //swt = clusters.get(clsId).get(vu_switch);
+                        //swt.addLink(dstNode.getNetId(), node.getNetId());
+                        //this.logIncrementActivePorts(swt.getIndex());                    
                         //this.logIncrementAlterations(swt.getIndex(), dstNode);
                         this.logHeuristicLinks(1);
                         
@@ -1866,21 +1915,21 @@ public abstract class HeuristicController extends LoggerLayer {
                                     processRemovalHeuristicLink(removeFromNode_uv,removeToNode_uv);
                                     processRemovalHeuristicLink(removeToNode_uv,removeFromNode_uv);
                                     this.logRemoveHeuristicLink(1);
-                                    this.logDecrementActivePorts(this.clusters.get(clsId).get(putSwitch_uv).getIndex());
-                                    this.logDecrementActivePorts(this.clusters.get(clsId).get(putSwitch_vu).getIndex());
+                                    //this.logDecrementActivePorts(this.clusters.get(clsId).get(putSwitch_uv).getIndex());
+                                    //this.logDecrementActivePorts(this.clusters.get(clsId).get(putSwitch_vu).getIndex());
                                 }
                                 
                                 //System.out.println("adding "+putSwitch_uv+" "+node.getNetId()+" "+dstNode.getNetId());
                                 //System.out.println("adding "+putSwitch_vu+" "+dstNode.getNetId()+" "+node.getNetId());
                                 processAdditionHeuristicLink(node.getNetId(),dstNode.getNetId(),putSwitch_uv);
-                                swt = clusters.get(clsId).get(putSwitch_uv);    
-                                swt.addLink(node.getNetId(),dstNode.getNetId());
-                                this.logIncrementActivePorts(swt.getIndex());                    
+                                //swt = clusters.get(clsId).get(putSwitch_uv);    
+                                //swt.addLink(node.getNetId(),dstNode.getNetId());
+                                //this.logIncrementActivePorts(swt.getIndex());                    
                                 //this.logIncrementAlterations(putSwitch_uv, node);
                                 processAdditionHeuristicLink(dstNode.getNetId(),node.getNetId(),putSwitch_vu);
-                                swt = clusters.get(clsId).get(putSwitch_vu);    
-                                swt.addLink(dstNode.getNetId(),node.getNetId());
-                                this.logIncrementActivePorts(swt.getIndex());                    
+                                //swt = clusters.get(clsId).get(putSwitch_vu);    
+                                //swt.addLink(dstNode.getNetId(),node.getNetId());
+                                //this.logIncrementActivePorts(swt.getIndex());                    
                                 //this.logIncrementAlterations(putSwitch_vu, dstNode);
                                 this.logHeuristicLinks(1);
                                 this.areAvailableNodes(node,this.getInfraNode(removedLinkNode),dstNode);
@@ -1897,8 +1946,9 @@ public abstract class HeuristicController extends LoggerLayer {
                             if (innerMap != null) {
                                 // Itera sobre as entradas do mapa interno para verificar as condições
                                 //System.out.println("numero de nos que " + node.getNetId() + " conecta:" + innerMap.entrySet().size());
-                                int i = 1;
+                                int i = 0;
                                 List<Map.Entry<Integer, Integer>> entryList = new ArrayList<>(innerMap.entrySet());
+                                cf_n = Math.min(entryList.size(), cf);
                                 Collections.shuffle(entryList);
                                 for (Map.Entry<Integer, Integer> innerEntry : entryList) {
                                     node_w_id = innerEntry.getKey();
@@ -1916,7 +1966,7 @@ public abstract class HeuristicController extends LoggerLayer {
                                         int swtOff_ui2 = 3 -(node.getId()<node_w_id ? 1 : 0);
                                         swtOffs = Arrays.asList(swtOff_ui1, swtOff_ui2);
                                     }
-                                    //int limitador = 15;
+                                    //int limitador = cf_n;
                                     for (int swtOff : swtOffs) {                                        
                                         swt = clusters.get(clsid_wv).get(swtOff);                
                                         avPorts = swt.getAvailablePorts(node_w.getNetId(), dstNode.getNetId());
@@ -1932,7 +1982,7 @@ public abstract class HeuristicController extends LoggerLayer {
                                         break;  
                             
                                     i++;
-                                    if(i > 15)
+                                    if(i == cf_n)
                                         break;
                                 }
                                 if(!found) {
@@ -1951,7 +2001,7 @@ public abstract class HeuristicController extends LoggerLayer {
                                                 int swtOff_ui2 = 3 -(node_w.getId()<dstNode.getId() ? 1 : 0);
                                                 swtOffs = Arrays.asList(swtOff_ui1, swtOff_ui2);
                                             }
-                                            //int limitador = 15;
+                                            //int limitador = cf_n;
                                             for (int swtOff : swtOffs) {                                        
                                                 swt = clusters.get(clsid_wv).get(swtOff);                
                                                 avPorts = swt.getAvailablePorts(node_w.getNetId(), dstNode.getNetId());
@@ -1970,15 +2020,15 @@ public abstract class HeuristicController extends LoggerLayer {
                                 if(found && this.areAvailableNodes1(node_w,dstNode)) {
                                     //System.out.println("5 CreateSWOrCreateWD");
                                     processAdditionHeuristicLink(node_w_id,dstNode.getNetId(),wv_switch);
-                                    swt = clusters.get(clsid_wv).get(wv_switch);    
-                                    swt.addLink(node_w_id,dstNode.getNetId());
-                                    this.logIncrementActivePorts(swt.getIndex());                    
+                                    //swt = clusters.get(clsid_wv).get(wv_switch);    
+                                    //swt.addLink(node_w_id,dstNode.getNetId());
+                                    //this.logIncrementActivePorts(swt.getIndex());                    
                                     //this.logIncrementAlterations(swt.getIndex(), node);
                                     
                                     processAdditionHeuristicLink(dstNode.getNetId(),node_w_id,vw_switch);
-                                    swt = clusters.get(clsid_wv).get(vw_switch);    
-                                    swt.addLink(dstNode.getNetId(),node_w_id);
-                                    this.logIncrementActivePorts(swt.getIndex());                    
+                                    //swt = clusters.get(clsid_wv).get(vw_switch);    
+                                    //swt.addLink(dstNode.getNetId(),node_w_id);
+                                    //this.logIncrementActivePorts(swt.getIndex());                    
                                     //this.logIncrementAlterations(swt.getIndex(), this.getInfraNode(middleNode));
 
                                     this.logHeuristicLinks(1);
@@ -1996,8 +2046,9 @@ public abstract class HeuristicController extends LoggerLayer {
                                 if (innerMap != null) {
                                     // Itera sobre as entradas do mapa interno para verificar as condições
                                     //System.out.println("numero de nos que " + node.getNetId() + " conecta:" + innerMap.entrySet().size());
-                                    int i = 1;
+                                    int i = 0;
                                     List<Map.Entry<Integer, Integer>> entryList = new ArrayList<>(innerMap.entrySet());
+                                    cf_n = Math.min(entryList.size(),cf);
                                     Collections.shuffle(entryList);
                                     for (Map.Entry<Integer, Integer> innerEntry : entryList) {
                                         node_w_id = innerEntry.getKey();
@@ -2015,7 +2066,7 @@ public abstract class HeuristicController extends LoggerLayer {
                                             int swtOff_ui2 = 3 -(node.getId()<node_w_id ? 1 : 0);
                                             swtOffs = Arrays.asList(swtOff_ui1, swtOff_ui2);
                                         }
-                                        //int limitador = 15;
+                                        //int limitador = cf_n;
                                         for (int swtOff : swtOffs) {                                        
                                             swt = clusters.get(clsid_uw).get(swtOff);                
                                             avPorts = swt.getAvailablePorts(node.getNetId(), node_w.getNetId());
@@ -2031,7 +2082,7 @@ public abstract class HeuristicController extends LoggerLayer {
                                             break;  
                                 
                                         i++;
-                                        if(i > 15)
+                                        if(i == cf_n)
                                             break;
                                     }
                                     if(!found) {
@@ -2050,7 +2101,7 @@ public abstract class HeuristicController extends LoggerLayer {
                                                     int swtOff_ui2 = 3 -(node.getId()<node_w.getId() ? 1 : 0);
                                                     swtOffs = Arrays.asList(swtOff_ui1, swtOff_ui2);
                                                 }
-                                                //int limitador = 15;
+                                                //int limitador = cf_n;
                                                 for (int swtOff : swtOffs) {                                        
                                                     swt = clusters.get(clsid_uw).get(swtOff);                
                                                     avPorts = swt.getAvailablePorts(node.getNetId(), node_w.getNetId());
@@ -2069,15 +2120,15 @@ public abstract class HeuristicController extends LoggerLayer {
                                     if(found && this.areAvailableNodes1(node,node_w)) {
                                         //System.out.println("5 CreateSWOrCreateWD");
                                         processAdditionHeuristicLink(node.getNetId(),node_w_id,uw_switch);
-                                        swt = clusters.get(clsid_uw).get(uw_switch);    
-                                        swt.addLink(node.getNetId(),node_w_id);
-                                        this.logIncrementActivePorts(swt.getIndex());                    
+                                        //swt = clusters.get(clsid_uw).get(uw_switch);    
+                                        //swt.addLink(node.getNetId(),node_w_id);
+                                        //this.logIncrementActivePorts(swt.getIndex());                    
                                         //this.logIncrementAlterations(swt.getIndex(), node);
                                         
                                         processAdditionHeuristicLink(node_w_id,node.getNetId(),wu_switch);
-                                        swt = clusters.get(clsid_uw).get(wu_switch);    
-                                        swt.addLink(node_w_id,node.getNetId());
-                                        this.logIncrementActivePorts(swt.getIndex());                    
+                                        //swt = clusters.get(clsid_uw).get(wu_switch);    
+                                        //swt.addLink(node_w_id,node.getNetId());
+                                        //this.logIncrementActivePorts(swt.getIndex());                    
                                         //this.logIncrementAlterations(swt.getIndex(), node);
                                         
                                         this.logHeuristicLinks(1);
@@ -2092,8 +2143,8 @@ public abstract class HeuristicController extends LoggerLayer {
                                 boolean ui_available = false, iv_available = false;
                                 
                                 /*
-                                List<Map.Entry<Integer, Integer>> clusters_i_menos_links_com_u = this.clusterLinks.getTopNEntries(this.getClusterId(node),15);                                
-                               	List<Map.Entry<Integer, Integer>> clusters_i_menos_links_com_v = this.clusterLinks.getTopNEntries(this.getClusterId(dstNode),15);
+                                List<Map.Entry<Integer, Integer>> clusters_i_menos_links_com_u = this.clusterLinks.getTopNEntries(this.getClusterId(node),cf_C);                                
+                               	List<Map.Entry<Integer, Integer>> clusters_i_menos_links_com_v = this.clusterLinks.getTopNEntries(this.getClusterId(dstNode),cf_C);
                                 
                                 Set<Integer> unionKeys = new HashSet<>();
 
@@ -2111,7 +2162,7 @@ public abstract class HeuristicController extends LoggerLayer {
                                 }*/
                                 
                                 //clusters_i_menos_links_com_u
-                                List<Map.Entry<Integer, Integer>> topN = this.clusterLinks.getTopNEntries(this.getClusterId(node),15);
+                                List<Map.Entry<Integer, Integer>> topN = this.clusterLinks.getTopNEntries(this.getClusterId(node),cf_C);
                                 for(Map.Entry<Integer, Integer> cluster_i_menos_links_com_u : topN) {
                                     int cluster_i = cluster_i_menos_links_com_u.getKey();
                                     
@@ -2128,7 +2179,7 @@ public abstract class HeuristicController extends LoggerLayer {
                                     	w_list.add(w);
                                     }
                                     Collections.shuffle(w_list);
-                                    for(int i = 0; i < 15; i++) {
+                                    for(int i = 0; i < cf_p; i++) {
                                     	int w = w_list.get(i);                                    	
                                     	
                                     	if( w > this.numNodes ||
@@ -2237,27 +2288,27 @@ public abstract class HeuristicController extends LoggerLayer {
                                 if(ui_available && iv_available && this.areAvailableNodes1(node,this.getInfraNode(middleNode),dstNode)) {
                                     //System.out.println("6 CreateSWCreateWD");
                                     processAdditionHeuristicLink(node.getNetId(),middleNode,ui_switch);
-                                    swt = clusters.get(cls_ui).get(ui_switch);    
-                                    swt.addLink(node.getNetId(),middleNode);
-                                    this.logIncrementActivePorts(swt.getIndex());                    
+                                    //swt = clusters.get(cls_ui).get(ui_switch);    
+                                    //swt.addLink(node.getNetId(),middleNode);
+                                    //this.logIncrementActivePorts(swt.getIndex());                    
                                     //this.logIncrementAlterations(swt.getIndex(), node);
                                     
                                     processAdditionHeuristicLink(middleNode,node.getNetId(),iu_switch);
-                                    swt = clusters.get(cls_ui).get(iu_switch);    
-                                    swt.addLink(middleNode,node.getNetId());
-                                    this.logIncrementActivePorts(swt.getIndex());                    
+                                    //swt = clusters.get(cls_ui).get(iu_switch);    
+                                    //swt.addLink(middleNode,node.getNetId());
+                                    //this.logIncrementActivePorts(swt.getIndex());                    
                                     //this.logIncrementAlterations(swt.getIndex(), this.getInfraNode(middleNode));
 
                                     processAdditionHeuristicLink(middleNode,dstNode.getNetId(),iv_switch);
-                                    swt = clusters.get(cls_iv).get(iv_switch);    
-                                    swt.addLink(middleNode,dstNode.getNetId());
-                                    this.logIncrementActivePorts(swt.getIndex());                    
+                                    //swt = clusters.get(cls_iv).get(iv_switch);    
+                                    //swt.addLink(middleNode,dstNode.getNetId());
+                                    //this.logIncrementActivePorts(swt.getIndex());                    
                                     //this.logIncrementAlterations(swt.getIndex(), this.getInfraNode(middleNode));
                                     
                                     processAdditionHeuristicLink(dstNode.getNetId(),middleNode,vi_switch);
-                                    swt = clusters.get(cls_iv).get(vi_switch);    
-                                    swt.addLink(dstNode.getNetId(),middleNode);
-                                    this.logIncrementActivePorts(swt.getIndex());                    
+                                    //swt = clusters.get(cls_iv).get(vi_switch);    
+                                    //swt.addLink(dstNode.getNetId(),middleNode);
+                                    //this.logIncrementActivePorts(swt.getIndex());                    
                                     //this.logIncrementAlterations(swt.getIndex(), dstNode);
                                     
                                     this.logHeuristicLinks(2);
@@ -2292,7 +2343,7 @@ public abstract class HeuristicController extends LoggerLayer {
                                     middleNode = -1;
                                     if(this.cache_replacement_policy != "") {   
                                     	long global_link_replacement_score = 2 * this.getCurrentRound();
-                                        topN = this.clusterLinks.getTopNEntries(this.getClusterId(node),15);
+                                        topN = this.clusterLinks.getTopNEntries(this.getClusterId(node),cf_C);
                                         for(Map.Entry<Integer, Integer> cluster_ui_menos_links : topN) {
                                             //cluster_ui_menos_links = this.clusterLinks.getMinLinksEntry(this.getClusterId(node));
                                             int cluster_i = cluster_ui_menos_links.getKey();
@@ -2311,7 +2362,7 @@ public abstract class HeuristicController extends LoggerLayer {
                                             	w_list.add(w);
                                             }
                                             Collections.shuffle(w_list);
-                                            for(int i = 0; i < 15; i++) {
+                                            for(int i = 0; i < cf_p; i++) {
                                             	int w = w_list.get(i);
                                             	
                                             	if( w > this.numNodes ||
@@ -2454,8 +2505,8 @@ public abstract class HeuristicController extends LoggerLayer {
                                             processRemovalHeuristicLink(final_removeFromNode_ui,final_removeToNode_ui);
                                             processRemovalHeuristicLink(final_removeToNode_ui,final_removeFromNode_ui);
                                             this.logRemoveHeuristicLink(1);
-                                            this.logDecrementActivePorts(this.clusters.get(final_cls_ui).get(final_putSwitch_ui).getIndex());
-                                            this.logDecrementActivePorts(this.clusters.get(final_cls_ui).get(final_putSwitch_iu).getIndex());
+                                            //this.logDecrementActivePorts(this.clusters.get(final_cls_ui).get(final_putSwitch_ui).getIndex());
+                                            //this.logDecrementActivePorts(this.clusters.get(final_cls_ui).get(final_putSwitch_iu).getIndex());
                                         }
                                         
                                         if(!final_iv_available) {
@@ -2463,33 +2514,33 @@ public abstract class HeuristicController extends LoggerLayer {
                                             processRemovalHeuristicLink(final_removeFromNode_iv,final_removeToNode_iv);
                                             processRemovalHeuristicLink(final_removeToNode_iv,final_removeFromNode_iv);
                                             this.logRemoveHeuristicLink(1);
-                                            this.logDecrementActivePorts(this.clusters.get(final_cls_iv).get(final_putSwitch_vi).getIndex());
-                                            this.logDecrementActivePorts(this.clusters.get(final_cls_iv).get(final_putSwitch_iv).getIndex());
+                                            //this.logDecrementActivePorts(this.clusters.get(final_cls_iv).get(final_putSwitch_vi).getIndex());
+                                            //this.logDecrementActivePorts(this.clusters.get(final_cls_iv).get(final_putSwitch_iv).getIndex());
                                         }                                    
                                         //System.out.println("adding "+putSwitch_ui+" "+node.getNetId()+" "+this.getInfraNode(middleNode).getNetId());
                                         //System.out.println("adding "+putSwitch_iv+" "+this.getInfraNode(middleNode).getNetId()+" "+dstNode.getNetId());
                                         //clsId = this.getClusterId(node,this.getInfraNode(middleNode));
                                         processAdditionHeuristicLink(node.getNetId(),this.getInfraNode(final_middleNode).getNetId(),final_putSwitch_ui);
-                                        swt = clusters.get(final_cls_ui).get(final_putSwitch_ui);    
-                                        swt.addLink(node.getNetId(),this.getInfraNode(final_middleNode).getNetId());
-                                        this.logIncrementActivePorts(this.clusters.get(final_cls_ui).get(final_putSwitch_ui).getIndex());                    
+                                        //swt = clusters.get(final_cls_ui).get(final_putSwitch_ui);    
+                                        //swt.addLink(node.getNetId(),this.getInfraNode(final_middleNode).getNetId());
+                                        //this.logIncrementActivePorts(this.clusters.get(final_cls_ui).get(final_putSwitch_ui).getIndex());                    
                                         //this.logIncrementAlterations(putSwitch_ui, node);
                                         processAdditionHeuristicLink(this.getInfraNode(final_middleNode).getNetId(),node.getNetId(),final_putSwitch_iu);
-                                        swt = clusters.get(final_cls_ui).get(final_putSwitch_iu);    
-                                        swt.addLink(this.getInfraNode(final_middleNode).getNetId(),node.getNetId());
-                                        this.logIncrementActivePorts(this.clusters.get(final_cls_ui).get(final_putSwitch_iu).getIndex());                    
+                                        //swt = clusters.get(final_cls_ui).get(final_putSwitch_iu);    
+                                        //swt.addLink(this.getInfraNode(final_middleNode).getNetId(),node.getNetId());
+                                        //this.logIncrementActivePorts(this.clusters.get(final_cls_ui).get(final_putSwitch_iu).getIndex());                    
                                         //this.logIncrementAlterations(putSwitch_iu, this.getInfraNode(middleNode));
                                         
                                         //clsId = this.getClusterId(dstNode,this.getInfraNode(middleNode));
                                         processAdditionHeuristicLink(this.getInfraNode(final_middleNode).getNetId(),dstNode.getNetId(),final_putSwitch_iv);
-                                        swt = clusters.get(final_cls_iv).get(final_putSwitch_iv);    
-                                        swt.addLink(this.getInfraNode(final_middleNode).getNetId(),dstNode.getNetId());
-                                        this.logIncrementActivePorts(this.clusters.get(final_cls_iv).get(final_putSwitch_iv).getIndex());                    
+                                        //swt = clusters.get(final_cls_iv).get(final_putSwitch_iv);    
+                                        //swt.addLink(this.getInfraNode(final_middleNode).getNetId(),dstNode.getNetId());
+                                        //this.logIncrementActivePorts(this.clusters.get(final_cls_iv).get(final_putSwitch_iv).getIndex());                    
                                         //this.logIncrementAlterations(putSwitch_iv, this.getInfraNode(middleNode));
                                         processAdditionHeuristicLink(dstNode.getNetId(),this.getInfraNode(final_middleNode).getNetId(),final_putSwitch_vi);
-                                        swt = clusters.get(final_cls_iv).get(final_putSwitch_vi);    
-                                        swt.addLink(dstNode.getNetId(),this.getInfraNode(final_middleNode).getNetId());
-                                        this.logIncrementActivePorts(this.clusters.get(final_cls_iv).get(final_putSwitch_vi).getIndex());                    
+                                        //swt = clusters.get(final_cls_iv).get(final_putSwitch_vi);    
+                                        //swt.addLink(dstNode.getNetId(),this.getInfraNode(final_middleNode).getNetId());
+                                        //this.logIncrementActivePorts(this.clusters.get(final_cls_iv).get(final_putSwitch_vi).getIndex());                    
                                         //this.logIncrementAlterations(putSwitch_vi, dstNode);
                                         
                                         this.logHeuristicLinks(2);
@@ -2635,8 +2686,8 @@ public abstract class HeuristicController extends LoggerLayer {
             this.areAvailableNodes(node);
         }
     }
-	
-	public boolean applyCacheReplacementPolicy(int removeFromNodeId, int removeToNodeId, int putFromNodeId, int putToNodeId) {
+    
+    public boolean applyCacheReplacementPolicy(int removeFromNodeId, int removeToNodeId, int putFromNodeId, int putToNodeId) {
         if(        this.cache_replacement_policy == "LFU" &&
                 freqHeuristicLinks[removeFromNodeId][removeToNodeId] <= freqHeuristicLinks[putFromNodeId][putToNodeId] &&
                 freqHeuristicLinks[removeFromNodeId][removeToNodeId] < this.cache_replacement_policy_min_value) {
@@ -2674,7 +2725,19 @@ public abstract class HeuristicController extends LoggerLayer {
         
         return false;
         
-    }   
+    }
+    
+    protected boolean areAvailableNodes1 (InfraNode... nodes) {
+        for (InfraNode infNode: nodes) {
+            if (infNode.getId() != -1 && this.usedNodes.get(infNode.getId())) {
+                //System.out.println("used "+infNode.getNetId());
+            	return false;
+
+            }
+        }
+
+        return true;
+    }
     
     
     public Object heuristic_links_get(int firstKey, int secondKey) {
