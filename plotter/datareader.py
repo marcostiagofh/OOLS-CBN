@@ -1,9 +1,8 @@
 import dataclasses as dc
-from pathlib import Path
-
-import numpy as np
 import pandas as pd
-
+import numpy as np
+from pathlib import Path
+import re
 
 @dc.dataclass(init=True)
 class DataReader:
@@ -11,7 +10,6 @@ class DataReader:
     project: str = dc.field(init=True)
     num_nodes: int = dc.field(init=True)
     switch_size: int = dc.field(init=True)
-    mirrored: str = dc.field(init=True)
     num_sims: int = dc.field(init=True)
     mu: int = dc.field(init=True, default=None)
     switch_ports: int = dc.field(init=False)
@@ -21,12 +19,13 @@ class DataReader:
 
     def __post_init__ (self) -> None:
         self.max_rounds = -1
+        #print(self.file_path)
         for sim_id in range(1, self.num_sims + 1):
             with open(self.file_path / f"{sim_id}/simulation_info.txt") as sim_file:
                 self.max_rounds = max(
                     self.max_rounds, int(sim_file.readline().split(",")[1])
                 )
-
+        #print(self.max_rounds)
         with open(self.file_path / f"{sim_id}/simulation_info.txt") as sim_file:
             sim_file.readline()
 
@@ -51,10 +50,92 @@ class DataReader:
 
     @property
     def file_path (self) -> Path:
-        return Path(
-            Path(__file__).parent.parent /
-            f"logs/output/{self.dataset}/{self.project}_{self.num_nodes}/{self.switch_size}/{self.mirrored}/{self.mu}/"
-        )
+        if self.project == "semiDisplayOpticNet":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../SemiDisplayOpticNet-master/logs/output/{self.dataset}/{self.project}_{self.num_nodes}/{self.switch_size}/{self.mu}/"
+            )
+        elif self.project == "semiDisplayOpticNetHLLFU":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../SemiDisplayOpticNet-LFU/logs/output/{self.dataset}/semiDisplayOpticNetHL_{self.num_nodes}/{self.switch_size}/{self.mu}/"
+            )
+        elif self.project == "semiDisplayOpticNetHLLRU":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../SemiDisplayOpticNet-LRU/logs/output/{self.dataset}/semiDisplayOpticNetHL_{self.num_nodes}/{self.switch_size}/{self.mu}/"
+            )
+        elif self.project == "semiDisplayOpticNetHL2H":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../SemiDisplayOpticNet-2H/logs/output/{self.dataset}/semiDisplayOpticNetHL_{self.num_nodes}/{self.switch_size}/{self.mu}/"
+            )
+        elif self.project == "semiDisplayOpticNetHL2HLFU":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../SemiDisplayOpticNet-2H-LFU/logs/output/{self.dataset}/semiDisplayOpticNetHL_{self.num_nodes}/{self.switch_size}/{self.mu}/"
+            )
+        elif self.project == "semiDisplayOpticNetHL2HLRU":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../SemiDisplayOpticNet-2H-LRU/logs/output/{self.dataset}/semiDisplayOpticNetHL_{self.num_nodes}/{self.switch_size}/{self.mu}/"
+            )
+        elif self.project == "semiDisplayOpticNetHLAP":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../SemiDisplayOpticNet-AP/logs/output/{self.dataset}/semiDisplayOpticNet_{self.num_nodes}/{self.switch_size}/{self.mu}/"
+            )
+        elif self.project == "cbOptNet":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../CBOpticalNet-master/logs/output/{self.dataset}/{self.project}_{self.num_nodes}/{self.switch_size}/mirrored/{self.mu}/"
+            )
+        elif self.project == "cbOptNetHL":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../CBOpticalNet/logs/output/{self.dataset}/cbOptNet_{self.num_nodes}/{self.switch_size}/mirrored/{self.mu}/"
+            )
+        elif self.project == "cbOptNetHL2H":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../CBOpticalNet-2H/logs/output/{self.dataset}/cbOptNet_{self.num_nodes}/{self.switch_size}/mirrored/{self.mu}/"
+            )
+        elif self.project == "cbOptNetHL2HLFU":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../CBOpticalNet-2H-LFU/logs/output/{self.dataset}/cbOptNet_{self.num_nodes}/{self.switch_size}/mirrored/{self.mu}/"
+            )
+        elif self.project == "cbOptNetHL2HLRU":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../CBOpticalNet-2H-LRU/logs/output/{self.dataset}/cbOptNet_{self.num_nodes}/{self.switch_size}/mirrored/{self.mu}/"
+            )
+        elif self.project == "SplayOpticNet":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../SemiDisplayOpticNet-master/logs/output/{self.dataset}/SplayOpticNet_{self.num_nodes}/{self.switch_size}/{self.mu}/"
+            )
+        elif self.project == "SplayOpticNetHL2H":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../SemiDisplayOpticNet-2H/logs/output/{self.dataset}/SplayOpticNetHL_{self.num_nodes}/{self.switch_size}/{self.mu}/"
+            )
+        elif self.project == "SplayOpticNetHL2HLFU":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../SemiDisplayOpticNet-2H-LFU/logs/output/{self.dataset}/SplayOpticNetHL_{self.num_nodes}/{self.switch_size}/{self.mu}/"
+            )
+        elif self.project == "SplayOpticNetHL2HLRU":
+            return Path(
+                Path(__file__).parent.parent /
+                f"../SemiDisplayOpticNet-2H-LRU/logs/output/{self.dataset}/SplayOpticNetHL_{self.num_nodes}/{self.switch_size}/{self.mu}/"
+            )
+        else:
+            return Path(
+                Path(__file__).parent.parent /
+                f"logs/output/{self.dataset}/{self.project}_{self.num_nodes}/{self.switch_size}/{self.mu}/"
+            )
+
 
     def cdf_active_switches (self) -> np.ndarray:
         cdf = np.zeros(self.num_switches, dtype=np.float64)
@@ -69,7 +150,7 @@ class DataReader:
         for _, row in active_df.iterrows():
             cdf[row["switch"]] += 1
 
-        return cdf / 10**3
+        return cdf / self.max_rounds #10**3
 
     def cdf_active_ports (self) -> np.ndarray:
         cdf = np.zeros((self.num_switches, self.switch_ports), dtype=np.float64)
@@ -90,8 +171,9 @@ class DataReader:
 
     def cdf_switch_active_ports (self) -> np.ndarray:
         cdf = np.zeros((self.num_switches, self.switch_ports), dtype=np.float64)
-
+        #print(self.file_path / "1/routings.csv")
         rout_df = pd.read_csv(self.file_path / "1/routings.csv")
+        #print(self.file_path / "1/alterations.csv")
         alt_df = pd.read_csv(self.file_path / "1/alterations.csv").rename(
             columns={"node": "from_node"}
         )
@@ -101,8 +183,9 @@ class DataReader:
         ).drop_duplicates().reset_index(drop=True)
 
         for _, row in active_df.iterrows():
-            cdf[ row["switch"], row["from_node"] % self.switch_ports ] += 1
+            cdf[ row["switch"], row["from_node"] % self.switch_ports ] = 1
 
+        print(cdf)
         return np.sum(cdf, axis=1).T / self.switch_ports
 
     def cdf_node_routings (self) -> np.ndarray:
@@ -113,7 +196,7 @@ class DataReader:
             cdf[row["from_node"]] += 1
             cdf[row["to_node"]] += 1
 
-        return cdf / 10**3
+        return cdf / self.max_rounds
 
     def cdf_switch_routings (self) -> np.ndarray:
         cdf = np.zeros(self.num_switches, dtype=np.float64)
@@ -142,38 +225,80 @@ class DataReader:
 
         return cdf
 
-    def read_operations (self) -> tuple[
-        np.ndarray, np.ndarray, np.ndarray, np.ndarray
-    ]:
+    def read_operations (self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         total_routing = np.empty(self.num_sims)
-        total_link_alterations = np.empty(self.num_sims)
-        total_swt_alterations = np.empty(self.num_sims)
-        total_rotations = np.empty(self.num_sims)
+        total_alterations = np.empty(self.num_sims)
+        
+        for sim_id in range(1, self.num_sims + 1):
+            file_df = pd.read_csv(self.file_path / f"{sim_id}/operations.csv")
+            total_routing[sim_id - 1] = file_df.loc[file_df.name=="message-routing", "sum"].item()
+            #print(self.file_path / f"{sim_id}/operations.csv")
+            
+            total_alterations[sim_id - 1] = int(file_df.loc[file_df.name=="link-alteration", "sum"].item())
 
+        total_work = total_routing + total_alterations
+
+        #print(f"finish reading {self.num_nodes}|{self.switch_size}")
+        return total_routing, total_alterations, total_work
+
+    def read_operations_HL (self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        total_routing = np.empty(self.num_sims)
+        total_alterations = np.empty(self.num_sims)
+        total_heuristic_link = np.empty(self.num_sims)
+        
         for sim_id in range(1, self.num_sims + 1):
             file_df = pd.read_csv(self.file_path / f"{sim_id}/operations.csv")
 
-            total_routing[sim_id - 1] = file_df.loc[
-                file_df.name == "message-routing", "sum"
-            ].item()
+            total_routing[sim_id - 1] = file_df.loc[file_df.name=="message-routing", "sum"].item()
+            #print(self.file_path / f"{sim_id}/operations.csv")
+            
+            total_alterations[sim_id - 1] = float(file_df.loc[file_df.name=="link-alteration", "sum"].item())
+            total_heuristic_link[sim_id - 1] = file_df.loc[file_df.name=="heuristic-link-creation", "sum"].item()
+            total_alterations[sim_id - 1] -= total_heuristic_link[sim_id - 1]
+                        
+        total_work = total_routing + total_alterations + total_heuristic_link       
 
-            total_swt_alterations[sim_id - 1] = file_df.loc[
-                file_df.name == "swt-alteration", "sum"
-            ].item()
+        #print(f"finish reading {self.num_nodes}|{self.switch_size}")
+        return total_routing, total_alterations, total_heuristic_link, total_work
 
-            total_link_alterations[sim_id - 1] = file_df.loc[
-                file_df.name == "link-alteration", "sum"
-            ].item()
+    def read_rounds (self) -> np.ndarray:
+        total_rounds = np.empty(self.num_sims)
+        
+        for sim_id in range(1, self.num_sims + 1):
+            with open(self.file_path / f"{sim_id}/simulation_info.txt", 'r') as file:
+                for line in file:
+                    if line.startswith("num-rounds,"):
+                        # Split the line by comma and get the second part
+                        num_rounds = line.split(",")[1]
+                        #print(int(num_rounds))
+                        total_rounds[sim_id - 1] = int(num_rounds)
+                        break
 
-            total_rotations[sim_id - 1] = file_df.loc[
-                file_df.name == "rotation", "sum"
-            ].item()
+        #print(f"finish reading {self.num_nodes}|{self.switch_size}")
+        return total_rounds
+        
+    def read_exec_time (self) -> np.ndarray:
+        exec_time = np.empty(self.num_sims)
+        
+        tempo_regex = re.compile(r'command took .*?(\d+):(\d+):(\d+\.\d+)')
 
-        print(f"finish reading {self.num_nodes}|{self.switch_size}")
-        return (
-            total_routing, total_link_alterations,
-            total_swt_alterations, total_rotations
-        )
+        for sim_id in range(1, self.num_sims + 1):
+            with open(self.file_path / f"{sim_id}/sim.txt", 'r') as file:
+                linhas = file.readlines()
+                if linhas:
+                    ultima_linha = linhas[-1].strip()
+                    # Verifica se a última linha contém o padrão esperado
+                    match = tempo_regex.search(ultima_linha)
+                    if match:
+                        horas = int(match.group(1))
+                        minutos = int(match.group(2))
+                        segundos = float(match.group(3))
+                        # Converte o tempo total para milissegundos
+                        tempo_ms = (horas * 3600 + minutos * 60 + segundos) * 1000
+                        exec_time[sim_id - 1] = int(tempo_ms)
+
+        #print(f"finish reading {self.num_nodes}|{self.switch_size}")
+        return exec_time
 
     def read_throughput (self) -> np.ndarray:
         raw = np.zeros((self.num_sims, self.max_rounds), dtype=np.ndarray)
