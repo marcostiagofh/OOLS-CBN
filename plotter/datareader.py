@@ -247,14 +247,25 @@ class DataReader:
         total_heuristic_link = np.empty(self.num_sims)
         
         for sim_id in range(1, self.num_sims + 1):
-            file_df = pd.read_csv(self.file_path / f"{sim_id}/operations.csv")
+            operations_path = self.file_path / f"{sim_id}/operations.csv"
+            file_df = pd.read_csv(operations_path)
 
             total_routing[sim_id - 1] = file_df.loc[file_df.name=="message-routing", "sum"].item()
             #print(self.file_path / f"{sim_id}/operations.csv")
             
-            total_alterations[sim_id - 1] = float(file_df.loc[file_df.name=="link-alteration", "sum"].item())
-            total_heuristic_link[sim_id - 1] = file_df.loc[file_df.name=="heuristic-link-creation", "sum"].item()
-            total_alterations[sim_id - 1] -= total_heuristic_link[sim_id - 1]
+            link_alterations = float(file_df.loc[file_df.name=="link-alteration", "sum"].item())
+            heuristic_link_creations = float(file_df.loc[file_df.name=="heuristic-link-creation", "sum"].item())
+
+            # OOLS link creations are included in link-alteration and are split out
+            # here so the stacked plots can show them as a separate component.
+            if link_alterations < heuristic_link_creations:
+                raise ValueError(
+                    f"Inconsistent OOLS metrics in {operations_path}: "
+                    "link-alteration must include heuristic-link-creation"
+                )
+
+            total_alterations[sim_id - 1] = link_alterations - heuristic_link_creations
+            total_heuristic_link[sim_id - 1] = heuristic_link_creations
                         
         total_work = total_routing + total_alterations + total_heuristic_link       
 

@@ -1535,6 +1535,7 @@ public abstract class HeuristicController extends LoggerLayer {
 		swt.addLink(fromNodeId, toNodeId);	
 		
 		this.logIncrementActivePorts(swt.getIndex());
+		this.logIncrementAlterations(swt.getIndex(), this.getInfraNode(fromNodeId));
     	
     	// Adiciona o swtOffset ao mapa aninhado
         heuristic_links
